@@ -11,24 +11,18 @@ from mini_internet.packet import Packet
 def test_unknown_destination_times_out(network_factory):
     network = network_factory()
     msg_id = network.probe(destination="Host 3")
-    network.wait_for("Router A", "drop (no known next hop)")
-    network.wait_for("Host 1", f"No response received for probe {msg_id} in ")
-    assert network.events("Router A", msg_id)[0].destination == "Host 3"
+    network.wait_event("Router A", "drop", reason="no_known_next_hop", msg_id=msg_id)
+    network.wait_event("Host 1", "timeout", msg_id=msg_id)
+    assert network.events("Router A", msg_id)[0]["destination"] == "Host 3"
 
 
-@pytest.mark.parametrize(
-    "device,error",
-    [
-        ("Router A", "drop (failed to decode)"),
-        ("Host 2", "Malformed packet:"),
-    ],
-)
-def test_malformed_packet_does_not_stop_communication(network_factory, device, error):
+@pytest.mark.parametrize("device", ["Router A", "Host 2"])
+def test_malformed_packet_does_not_stop_communication(network_factory, device):
     network = network_factory()
     network.raw_send(device, b"\xff\xfe\x00garbage")
-    network.wait_for(device, error)
+    network.wait_event(device, "drop", reason="malformed_packet")
     msg_id = network.probe(payload="still working")
-    network.wait_for("Host 1", f"Response received for probe {msg_id} in ")
+    network.wait_event("Host 1", "response", msg_id=msg_id, payload_matches=True)
 
 
 def test_oversized_packet_is_dropped_without_crashing(network_factory):
@@ -36,6 +30,6 @@ def test_oversized_packet_is_dropped_without_crashing(network_factory):
     data = Packet("Host 1", "Host 2", "oversized", 5, "probe", b"x" * 2000).to_bytes()
     assert len(data) > 1200
     network.raw_send("Router A", data)
-    network.wait_for("Router A", "drop (too large)")
+    network.wait_event("Router A", "drop", reason="oversized_packet")
     msg_id = network.probe(payload="normal size")
-    network.wait_for("Host 1", f"Response received for probe {msg_id} in ")
+    network.wait_event("Host 1", "response", msg_id=msg_id, payload_matches=True)

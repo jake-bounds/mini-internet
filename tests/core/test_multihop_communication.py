@@ -11,19 +11,20 @@ def test_multihop_communication(network_factory):
     for source, destination in (("Host 1", "Host 2"), ("Host 2", "Host 1")):
         for number in range(20):
             msg_id = network.probe(source, destination, f"{source}-message-{number}")
-            network.wait_for(source, f"Response received for probe {msg_id} in ")
+            network.wait_event(source, "response", msg_id=msg_id, payload_matches=True)
             traced_id = msg_id
 
-        assert network.log(source).count("Response received for probe ") == 20
-        assert "bad payload" not in network.log(source)
-        assert "No response" not in network.log(source)
+        responses = network.events(source, event="response")
+        assert len(responses) == 20
+        assert all(event["payload_matches"] for event in responses)
+        assert not network.events(source, event="timeout")
 
     for device in ("Router A", "Router B", "Router D"):
         forwards = [
             event
             for event in network.events(device, traced_id)
-            if event.action == "forward"
+            if event["event"] == "forward"
         ]
         assert len(forwards) == 2
-        assert {event.msg_type for event in forwards} == {"probe", "echo"}
-        assert all(event.run_id == network.run_id for event in forwards)
+        assert {event["msg_type"] for event in forwards} == {"probe", "echo"}
+        assert all(event["run_id"] == network.run_id for event in forwards)

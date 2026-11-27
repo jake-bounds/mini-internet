@@ -45,3 +45,27 @@ uv run pytest
 # Configuration
 
 Configuration is in the topology and conditions directories.
+
+# Event logs
+
+Hosts and routers use the shared `EventLogger` in `src/mini_internet/events.py`.
+Each event is one JSON object on stdout, flushed immediately. Interactive host
+instructions go to stderr. Set the same `RUN_ID` for every process in a run;
+without it the run identifier is `norunid`.
+
+Every record includes `run_id`, `device`, `timestamp` (Unix seconds), `event`,
+`msg_id`, `msg_type`, `source`, `destination`, `next_hop`, `hop_limit`, and `reason`.
+Fields that are unavailable, such as packet identifiers for malformed traffic,
+are `null`. The `start` event records the seed and topology/conditions paths.
+
+Packet events include `send`, `receive`, `forward`, and `drop`. Drop reasons are
+separate fields, such as `hop_limit`, `malformed_packet`, `injected_loss`, and
+`random_link_drop`. Send/forward timestamps record the actual send, after any
+configured link delay.
+
+`probe_start` records a probe attempt before simulated loss or delay. A `response`
+includes `payload_matches` and `rtt_seconds`, measured with a monotonic clock.
+`timeout` includes `timeout_seconds`; a later echo produces `unmatched_response`.
+The acceptance tests and `measurements/baseline.bash` read these fields rather
+than matching human-readable sentences. Old pipe-delimited logs remain historical
+evidence; the measurement helper expects the new JSON format.

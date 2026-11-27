@@ -5,9 +5,11 @@ import os
 from pathlib import Path
 from random import Random
 import secrets
+import sys
 import time
 
 from mini_internet.config import NetworkConfig, load_config
+from mini_internet.events import EventLogger
 from mini_internet.packet import Packet
 
 PROBE_TIMEOUT = 5
@@ -24,9 +26,8 @@ class Args:
 
 @dataclass
 class PendingProbe:
-    msg_id: str
+    packet: Packet
     timer: asyncio.TimerHandle
-    payload: bytes
     send_time: float
 
 
@@ -42,6 +43,7 @@ class Host(asyncio.DatagramProtocol):
         loop: asyncio.AbstractEventLoop,
         network: NetworkConfig,
         rng: Random,
+        logger: EventLogger | None = None,
     ) -> None:
         super().__init__()
         self.addr = addr
@@ -49,34 +51,34 @@ class Host(asyncio.DatagramProtocol):
         self.network = network
         self.config = network.hosts[addr]
         self.rng = rng
+        self.logger = logger if logger is not None else EventLogger(addr)
         self.pending_probes = {}
 
     def connection_made(self, transport):
         self.transport = transport
+        self.logger.log("ready")
 
     def datagram_received(self, data, addr):
         """Called when some datagram is received."""
         try:
             packet = Packet.from_bytes(data)
         except (ValueError, KeyError, TypeError) as e:
-            print("Malformed packet:", e)
+            self.logger.log("drop", reason="malformed_packet", error=str(e))
             return
 
+        self.logger.log("receive", packet)
         if packet.dest_addr != self.addr:
-            print(f"Received packet directed to {packet.dest_addr}.")
+            self.logger.log("drop", packet, reason="wrong_destination")
             return
 
         if packet.msg_type == "echo":
             if packet.msg_id in self.pending_probes:
-                self.recv_probe(packet.msg_id, packet.payload)
+                self.recv_probe(packet)
             else:
-                print(
-                    f"Received echo for a probe that wasn't sent by us ({packet.msg_id})."
-                )
+                self.logger.log("unmatched_response", packet, reason="no_pending_probe")
             return
 
         if packet.msg_type == "probe":
-            print(f"Received probe {packet.msg_id}. Echoing.")
             echo = Packet(
                 self.addr,
                 packet.source_addr,
@@ -88,11 +90,9 @@ class Host(asyncio.DatagramProtocol):
             self.send(echo)
             return
 
-        try:
-            msg = packet.payload.decode()
-            print(f"RECV {packet.msg_id}: {msg}")
-        except UnicodeDecodeError:
-            print(f"RECV {packet.msg_id}: <Cannot be decoded>")
+        self.logger.log(
+            "deliver", packet, payload=packet.payload.decode(errors="replace")
+        )
 
     def send(self, packet: Packet):
         router_port = self.network.routers[self.config.router_addr].host_port
@@ -103,15 +103,25 @@ class Host(asyncio.DatagramProtocol):
         # Link loss
         loss_prob = self.config.loss.get(self.config.router_addr, 0)
         if self.rng.random() < loss_prob:
-            print(f"Randomly dropping packet {packet.msg_id}")
+            self.logger.log(
+                "drop",
+                packet,
+                next_hop=self.config.router_addr,
+                reason="random_link_drop" if loss_prob < 1 else "injected_loss",
+            )
             return
 
         # Link delay
         delay = self.config.delays.get(self.config.router_addr, 0)
-        if delay == 0:
+
+        def send():
             self.transport.sendto(payload, next_hop)
+            self.logger.log("send", packet, next_hop=self.config.router_addr)
+
+        if delay == 0:
+            send()
         else:
-            self.loop.call_later(delay / 1000, self.transport.sendto, payload, next_hop)
+            self.loop.call_later(delay / 1000, send)
 
     def send_probe(self, dest_addr: str, payload: bytes):
         msg_id = secrets.token_hex(2)
@@ -120,29 +130,24 @@ class Host(asyncio.DatagramProtocol):
         timer = self.loop.call_later(
             PROBE_TIMEOUT, self.norecv_probe, packet.msg_id, PROBE_TIMEOUT
         )
-        self.pending_probes[packet.msg_id] = PendingProbe(
-            packet.msg_id, timer, payload, start_time
-        )
-        print(f"Sending probe {msg_id} to {dest_addr}.")
+        self.pending_probes[packet.msg_id] = PendingProbe(packet, timer, start_time)
+        self.logger.log("probe_start", packet, next_hop=self.config.router_addr)
         self.send(packet)
 
-    def recv_probe(self, msg_id: str, payload: bytes):
+    def recv_probe(self, packet: Packet):
         time_recv = time.monotonic()
-        dt = time_recv - self.pending_probes[msg_id].send_time
-        self.pending_probes[msg_id].timer.cancel()
-
-        if payload == self.pending_probes[msg_id].payload:
-            print(f"Response received for probe {msg_id} in {dt} seconds.")
-        else:
-            print(
-                f"Response with bad payload received for probe {msg_id} in {dt} seconds."
-            )
-
-        self.pending_probes.pop(msg_id)
+        pending = self.pending_probes.pop(packet.msg_id)
+        pending.timer.cancel()
+        self.logger.log(
+            "response",
+            packet,
+            rtt_seconds=time_recv - pending.send_time,
+            payload_matches=packet.payload == pending.packet.payload,
+        )
 
     def norecv_probe(self, msg_id: str, timeout: int):
-        self.pending_probes.pop(msg_id)
-        print(f"No response received for probe {msg_id} in {timeout} seconds.")
+        pending = self.pending_probes.pop(msg_id)
+        self.logger.log("timeout", pending.packet, timeout_seconds=timeout)
 
 
 def parse_args() -> Args:
@@ -161,22 +166,29 @@ def parse_args() -> Args:
 async def start():
     args = parse_args()
     seed = f"{args.seed}:{args.addr}"
-    print("Using seed", seed)
+    logger = EventLogger(args.addr)
+    logger.log(
+        "start",
+        seed=seed,
+        topology=str(args.topology),
+        network_conditions=str(args.network_conditions),
+    )
     try:
         network = load_config(args.topology, args.network_conditions)
         if args.addr not in network.hosts:
             raise ValueError(f"Unknown host {args.addr}.")
     except (OSError, ValueError) as exc:
+        logger.log("error", reason="invalid_configuration", error=str(exc))
         raise SystemExit(f"Cannot start host {args.addr}: {exc}") from exc
 
     cfg = network.hosts[args.addr]
     loop = asyncio.get_running_loop()
-    host = Host(cfg.addr, loop, network, Random(seed))
+    host = Host(cfg.addr, loop, network, Random(seed), logger)
     transport, protocol = await loop.create_datagram_endpoint(
         lambda: host, local_addr=("127.0.0.1", cfg.host_port)
     )
 
-    print("To send a probe, type <dest_addr>:<msg> and press enter.")
+    print("To send a probe, type <dest_addr>:<msg> and press enter.", file=sys.stderr)
 
     try:
 
@@ -188,7 +200,8 @@ async def start():
 
             if cin.find(":") == -1:
                 print(
-                    "To send a probe, type <dest_addr>:<msg> separated by a colon and press enter."
+                    "To send a probe, type <dest_addr>:<msg> separated by a colon and press enter.",
+                    file=sys.stderr,
                 )
                 continue
 

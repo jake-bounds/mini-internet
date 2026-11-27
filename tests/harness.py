@@ -1,5 +1,6 @@
 from contextlib import ExitStack
 from dataclasses import dataclass
+import json
 import os
 from pathlib import Path
 import re
@@ -20,20 +21,6 @@ class Device:
 
     def log(self):
         return self.log_path.read_text()
-
-
-@dataclass
-class RouterEvent:
-    run_id: str
-    device: str
-    timestamp: float
-    msg_id: str
-    msg_type: str
-    source: str
-    destination: str
-    next_hop: str
-    hop_limit: int
-    action: str
 
 
 class Network:
@@ -98,10 +85,7 @@ class Network:
                             text=True,
                         )
                     self.devices[name] = Device(process, Path(log.name))
-                    ready = (
-                        f"Ready: {name}" if module == "router" else "To send a probe,"
-                    )
-                    self.wait_for(name, ready)
+                    self.wait_event(name, "ready")
 
     def assert_alive(self):
         for name, device in self.devices.items():
@@ -120,10 +104,14 @@ class Network:
                 raise AssertionError(f"Timed out waiting for {description}")
             time.sleep(0.02)
 
-    def wait_for(self, device, text, count=1, timeout=WAIT_TIMEOUT):
+    def wait_event(self, device, event, *, count=1, timeout=WAIT_TIMEOUT, **fields):
+        def matches():
+            events = self.events(device, event=event, **fields)
+            return events if len(events) >= count else []
+
         return self.wait_until(
-            lambda: self.log(device).count(text) >= count,
-            f"{device}: {text!r} ({count} occurrences)",
+            matches,
+            f"{device}: {event} {fields} ({count} occurrences)",
             timeout,
         )
 
@@ -132,28 +120,32 @@ class Network:
 
     def probe(self, source="Host 1", destination="Host 2", payload="hello"):
         """Send through the host CLI and return its generated message ID."""
-        before = len(re.findall(r"^Sending probe (\w+) to ", self.log(source), re.M))
+        before = len(self.events(source, event="probe_start"))
         stream = self.devices[source].process.stdin
         stream.write(f"{destination}:{payload}\n")
         stream.flush()
-        self.wait_for(source, "Sending probe ", count=before + 1)
-        return re.findall(r"^Sending probe (\w+) to ", self.log(source), re.M)[before]
+        events = self.wait_event(source, "probe_start", count=before + 1)
+        return events[before]["msg_id"]
 
     def raw_send(self, device, data):
         """Inject malformed/oversized traffic without using a shell's /dev/udp."""
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.sendto(data, ("127.0.0.1", self.ports[device]))
 
-    def events(self, device, msg_id=None):
+    def events(self, device, msg_id=None, **fields):
         events = []
         for line in self.log(device).splitlines():
-            fields = line.split(" | ")
-            if len(fields) == 10:
-                fields[2] = float(fields[2])
-                fields[8] = int(fields[8])
-                event = RouterEvent(*fields)
-                if msg_id is None or event.msg_id == msg_id:
-                    events.append(event)
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                # stderr may contain interactive instructions or a traceback.
+                continue
+            if not isinstance(event, dict) or "event" not in event:
+                continue
+            if msg_id is not None and event["msg_id"] != msg_id:
+                continue
+            if all(event.get(key) == value for key, value in fields.items()):
+                events.append(event)
         return events
 
     def diagnostics(self):

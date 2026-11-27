@@ -61,9 +61,9 @@ for cond in "${CONDITIONS[@]}"; do
         stop
 
         log="$LOG_DIR/Host 1.log"
-        responses=$(grep -c "^Response received" "$log")
-        timeouts=$(grep -c "^No response received" "$log")
-        mean_rtt=$(grep "^Response received" "$log" | awk '{ s += $(NF-1) } END { if (NR) printf "%.1f", s / NR * 1000 }')
+        IFS=, read -r responses timeouts mean_rtt < <(
+            uv run python measurements/probe_stats.py "$log"
+        )
         echo "$cond,$seed,$NUM_PROBES,$responses,$timeouts,$mean_rtt" >>"$RESULTS"
     done
 done

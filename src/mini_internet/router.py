@@ -7,9 +7,8 @@ from random import Random
 import time
 
 from mini_internet.config import NetworkConfig, load_config
+from mini_internet.events import EventLogger
 from mini_internet.packet import Packet
-
-run_id = os.environ.get("RUN_ID") or "norunid"
 
 
 @dataclass
@@ -29,6 +28,7 @@ class Router(asyncio.DatagramProtocol):
         loop: asyncio.AbstractEventLoop,
         network: NetworkConfig,
         rng: Random,
+        logger: EventLogger | None = None,
     ) -> None:
         super().__init__()
         self.addr = addr
@@ -36,12 +36,13 @@ class Router(asyncio.DatagramProtocol):
         self.network = network
         self.config = network.routers[addr]
         self.rng = rng
+        self.logger = logger if logger is not None else EventLogger(addr)
         self.pending_sends: set[asyncio.TimerHandle] = set()
         self.closed = loop.create_future()
 
     def connection_made(self, transport):
         self.transport = transport
-        print(f"Ready: {self.addr}", flush=True)
+        self.logger.log("ready")
 
     def connection_lost(self, exc):
         self._cancel_pending_sends()
@@ -59,64 +60,60 @@ class Router(asyncio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         if len(data) > 1200:
-            print(
-                f"{run_id} | {self.addr} | {time.time()} | receive,drop (too large)"
-            )
+            self.logger.log("drop", reason="oversized_packet")
             return
 
         try:
             packet = Packet.from_bytes(data)
-        except (ValueError, KeyError, TypeError):
-            print(
-                f"{run_id} | {self.addr} | {time.time()} | receive,drop (failed to decode)"
-            )
+        except (ValueError, KeyError, TypeError) as exc:
+            self.logger.log("drop", reason="malformed_packet", error=str(exc))
             return
 
         if packet.dest_addr not in self.config.next_hop:
-            print(
-                f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | null | {packet.hop_limit} | drop (no known next hop)"
-            )
+            self.logger.log("drop", packet, reason="no_known_next_hop")
             return
         next_hop_addr = self.config.next_hop[packet.dest_addr]
-        print(
-            f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | {next_hop_addr} | {packet.hop_limit} | receive"
-        )
+        self.logger.log("receive", packet, next_hop=next_hop_addr)
 
         if packet.dest_addr not in self.network.hosts:
-            print(
-                f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | {next_hop_addr} | {packet.hop_limit} | drop (unknown destination)"
+            self.logger.log(
+                "drop", packet, next_hop=next_hop_addr, reason="unknown_destination"
             )
             return
 
         packet.hop_limit -= 1
         if packet.hop_limit <= 0:
-            print(
-                f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | {next_hop_addr} | {packet.hop_limit} | drop (hop limit)"
-            )
+            self.logger.log("drop", packet, next_hop=next_hop_addr, reason="hop_limit")
             return
 
         # Link loss
         loss_prob = self.config.loss.get(next_hop_addr, 0)
         if self.rng.random() < loss_prob:
-            print(
-                f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | {next_hop_addr} | {packet.hop_limit} | drop ({"random link drop" if loss_prob < 1 else "injected loss"})"
+            self.logger.log(
+                "drop",
+                packet,
+                next_hop=next_hop_addr,
+                reason="random_link_drop" if loss_prob < 1 else "injected_loss",
             )
             return
 
         # Link delay
         dest_cfg = self.network.devices[next_hop_addr]
         delay = self.config.delays.get(next_hop_addr, 0)
-        print(
-            f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | {next_hop_addr} | {packet.hop_limit} | forward"
-        )
         payload = packet.to_bytes()
         next_hop = ("127.0.0.1", dest_cfg.host_port)
-        if delay == 0:
+
+        def send():
             self.transport.sendto(payload, next_hop)
+            self.logger.log("forward", packet, next_hop=next_hop_addr)
+
+        if delay == 0:
+            send()
         else:
+
             def forward():
                 self.pending_sends.remove(timer)
-                self.transport.sendto(payload, next_hop)
+                send()
 
             timer = self.loop.call_later(delay / 1000, forward)
             self.pending_sends.add(timer)
@@ -138,16 +135,23 @@ def parse_args() -> Args:
 async def start():
     args = parse_args()
     seed = f"{args.seed}:{args.addr}"
-    print("Using seed", seed)
+    logger = EventLogger(args.addr)
+    logger.log(
+        "start",
+        seed=seed,
+        topology=str(args.topology),
+        network_conditions=str(args.network_conditions),
+    )
     try:
         network = load_config(args.topology, args.network_conditions)
         if args.addr not in network.routers:
             raise ValueError(f"Unknown router {args.addr}.")
     except (OSError, ValueError) as exc:
+        logger.log("error", reason="invalid_configuration", error=str(exc))
         raise SystemExit(f"Cannot start router {args.addr}: {exc}") from exc
 
     loop = asyncio.get_running_loop()
-    router = Router(args.addr, loop, network, Random(seed))
+    router = Router(args.addr, loop, network, Random(seed), logger)
     await loop.create_datagram_endpoint(
         lambda: router,
         local_addr=("127.0.0.1", router.config.host_port),

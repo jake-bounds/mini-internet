@@ -99,7 +99,9 @@ def _validate_topology(config: NetworkConfig):
                 raise ValueError(f"{router.addr} has unknown neighbor {neighbor}.")
         for destination, next_hop in router.next_hop.items():
             if destination not in config.hosts:
-                raise ValueError(f"{router.addr} has route to unknown host {destination}.")
+                raise ValueError(
+                    f"{router.addr} has route to unknown host {destination}."
+                )
             if next_hop not in router.neighbor_addrs:
                 raise ValueError(
                     f"{router.addr} has next hop {next_hop} not in neighbors."
@@ -121,7 +123,9 @@ def _load_conditions(config: NetworkConfig, links: dict):
                 else device.neighbor_addrs
             )
             if destination not in neighbors:
-                raise ValueError(f"Conditions defined for {link} but no such link exists.")
+                raise ValueError(
+                    f"Conditions defined for {link} but no such link exists."
+                )
             loss = values.get("loss", 0)
             delay = values.get("delay_ms", 0)
             if (
@@ -129,8 +133,12 @@ def _load_conditions(config: NetworkConfig, links: dict):
                 or not math.isfinite(loss)
                 or not 0 <= loss <= 1
             ):
-                raise ValueError(f"{link} loss must be a finite number between 0 and 1.")
+                raise ValueError(
+                    f"{link} loss must be a finite number between 0 and 1."
+                )
             if type(delay) not in (int, float) or not math.isfinite(delay) or delay < 0:
-                raise ValueError(f"{link} delay_ms must be a finite non-negative number.")
+                raise ValueError(
+                    f"{link} delay_ms must be a finite non-negative number."
+                )
             device.loss[destination] = loss
             device.delays[destination] = delay
