@@ -36,12 +36,10 @@ You cannot send input to a router. You can send a message from a host by sending
 
 # Core tests
 
-For now since I dont have a good testing harness set up, the tests are ran as bash scripts inside of the acceptance_scenarios directory. If you want to read them they are fairly straightforward. They just set up the router and host processes, then send input to one of the host processes, then either logs are spit out or success/failure messages are counted.
+Run the acceptance scenarios with pytest:
 
-You will need bash to run those, and you will need to be on Linux to run "error_handling.bash". If you do not have a linux environment, you can delete the line "printf '\xff\xfe\x00garbage' > /dev/udp/127.0.0.1/31217".
-
-```bash
-bash acceptance_scenarios/hop_limit.bash
+```
+uv run pytest
 ```
 
 # Configuration

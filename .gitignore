@@ -13,3 +13,4 @@ topology/active.toml
 conditions/active.toml
 .vscode/run.env
 logs
+.pytest_cache/

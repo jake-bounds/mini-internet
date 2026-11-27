@@ -40,6 +40,7 @@ class Router:
     def __enter__(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind((self.host, self.port))
+        print(f"Ready: {self.addr}", flush=True)
 
         return self
 
