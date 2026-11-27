@@ -3,20 +3,12 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 from random import Random
-import secrets
 import socket
 import threading
 import time
 
-from mini_internet.config import (
-    ALL_CONFIGS,
-    HOST_CONFIGS,
-    ROUTER_CONFIGS,
-    fetch_configs,
-)
+from mini_internet.config import NetworkConfig, RouterConfig, load_config
 from mini_internet.packet import Packet
-
-random = Random()
 
 run_id = os.environ.get("RUN_ID") or "norunid"
 
@@ -32,14 +24,18 @@ class Args:
 @dataclass
 class Router:
     addr: str
-    host: str
-    port: int
-    next_hop_table: dict[str, str]
+    network: NetworkConfig
+    rng: Random
+    host: str = "127.0.0.1"
     sock: socket.socket | None = None
+
+    @property
+    def config(self) -> RouterConfig:
+        return self.network.routers[self.addr]
 
     def __enter__(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind((self.host, self.port))
+        self.sock.bind((self.host, self.config.host_port))
         print(f"Ready: {self.addr}", flush=True)
 
         return self
@@ -69,17 +65,17 @@ class Router:
                 )
                 continue
 
-            if packet.dest_addr not in self.next_hop_table:
+            if packet.dest_addr not in self.config.next_hop:
                 print(
                     f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | null | {packet.hop_limit} | drop (no known next hop)"
                 )
                 continue
-            next_hop_addr = self.next_hop_table[packet.dest_addr]
+            next_hop_addr = self.config.next_hop[packet.dest_addr]
             print(
                 f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | {next_hop_addr} | {packet.hop_limit} | receive"
             )
 
-            if packet.dest_addr not in HOST_CONFIGS:
+            if packet.dest_addr not in self.network.hosts:
                 print(
                     f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | {next_hop_addr} | {packet.hop_limit} | drop (unknown destination)"
                 )
@@ -93,16 +89,16 @@ class Router:
                 continue
 
             # Link loss
-            loss_prob = ROUTER_CONFIGS[self.addr].loss.get(next_hop_addr, 0)
-            if random.random() < loss_prob:
+            loss_prob = self.config.loss.get(next_hop_addr, 0)
+            if self.rng.random() < loss_prob:
                 print(
                     f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | {next_hop_addr} | {packet.hop_limit} | drop ({"random link drop" if loss_prob < 1 else "injected loss"})"
                 )
                 continue
 
             # Link delay
-            dest_cfg = ALL_CONFIGS[next_hop_addr]
-            delay = ROUTER_CONFIGS[self.addr].delays.get(next_hop_addr, 0)
+            dest_cfg = self.network.devices[next_hop_addr]
+            delay = self.config.delays.get(next_hop_addr, 0)
             print(
                 f"{run_id} | {self.addr} | {time.time()} | {packet.msg_id} | {packet.msg_type} | {packet.source_addr} | {packet.dest_addr} | {next_hop_addr} | {packet.hop_limit} | forward"
             )
@@ -133,12 +129,14 @@ def main():
     args = parse_args()
     seed = f"{args.seed}:{args.addr}"
     print("Using seed", seed)
-    random.seed(seed)
-    fetch_configs(args.topology, args.network_conditions)
-    router_cfg = ROUTER_CONFIGS[args.addr]
-    with Router(
-        router_cfg.addr, "127.0.0.1", router_cfg.host_port, router_cfg.next_hop
-    ) as router:
+    try:
+        network = load_config(args.topology, args.network_conditions)
+        if args.addr not in network.routers:
+            raise ValueError(f"Unknown router {args.addr}.")
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Cannot start router {args.addr}: {exc}") from exc
+
+    with Router(args.addr, network, Random(seed)) as router:
         router.start()
 
 

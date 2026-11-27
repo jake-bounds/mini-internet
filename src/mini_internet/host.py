@@ -7,13 +7,11 @@ from random import Random
 import secrets
 import time
 
-from mini_internet.config import HOST_CONFIGS, ROUTER_CONFIGS, fetch_configs
+from mini_internet.config import NetworkConfig, load_config
 from mini_internet.packet import Packet
 
 PROBE_TIMEOUT = 5
 HOP_LIMIT = 5
-
-random = Random()
 
 
 @dataclass
@@ -38,10 +36,19 @@ class Host(asyncio.DatagramProtocol):
     transport: asyncio.DatagramTransport
     pending_probes: dict[str, PendingProbe]
 
-    def __init__(self, addr: str, loop: asyncio.AbstractEventLoop) -> None:
+    def __init__(
+        self,
+        addr: str,
+        loop: asyncio.AbstractEventLoop,
+        network: NetworkConfig,
+        rng: Random,
+    ) -> None:
         super().__init__()
         self.addr = addr
         self.loop = loop
+        self.network = network
+        self.config = network.hosts[addr]
+        self.rng = rng
         self.pending_probes = {}
 
     def connection_made(self, transport):
@@ -88,23 +95,19 @@ class Host(asyncio.DatagramProtocol):
             print(f"RECV {packet.msg_id}: <Cannot be decoded>")
 
     def send(self, packet: Packet):
-        router_port = ROUTER_CONFIGS[HOST_CONFIGS[self.addr].router_addr].host_port
+        router_port = self.network.routers[self.config.router_addr].host_port
         next_hop = ("127.0.0.1", router_port)
 
         payload = packet.to_bytes()
 
         # Link loss
-        loss_prob = HOST_CONFIGS[self.addr].loss.get(
-            HOST_CONFIGS[self.addr].router_addr, 0
-        )
-        if random.random() < loss_prob:
+        loss_prob = self.config.loss.get(self.config.router_addr, 0)
+        if self.rng.random() < loss_prob:
             print(f"Randomly dropping packet {packet.msg_id}")
             return
 
         # Link delay
-        delay = HOST_CONFIGS[self.addr].delays.get(
-            HOST_CONFIGS[self.addr].router_addr, 0
-        )
+        delay = self.config.delays.get(self.config.router_addr, 0)
         if delay == 0:
             self.transport.sendto(payload, next_hop)
         else:
@@ -159,12 +162,16 @@ async def start():
     args = parse_args()
     seed = f"{args.seed}:{args.addr}"
     print("Using seed", seed)
-    random.seed(seed)
-    fetch_configs(args.topology, args.network_conditions)
+    try:
+        network = load_config(args.topology, args.network_conditions)
+        if args.addr not in network.hosts:
+            raise ValueError(f"Unknown host {args.addr}.")
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Cannot start host {args.addr}: {exc}") from exc
 
-    cfg = HOST_CONFIGS[args.addr]
+    cfg = network.hosts[args.addr]
     loop = asyncio.get_running_loop()
-    host = Host(cfg.addr, loop)
+    host = Host(cfg.addr, loop, network, Random(seed))
     transport, protocol = await loop.create_datagram_endpoint(
         lambda: host, local_addr=("127.0.0.1", cfg.host_port)
     )
@@ -186,13 +193,6 @@ async def start():
                 continue
 
             dest_addr, msg = cin.split(":", 1)
-            if dest_addr not in HOST_CONFIGS:
-                pass
-
-                # commented for acceptance criteria
-                # print(f"Unknown host {dest_addr}")
-                # continue
-
             protocol.send_probe(dest_addr, msg.encode())
     finally:
         transport.close()
