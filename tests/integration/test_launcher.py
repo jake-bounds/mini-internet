@@ -1,0 +1,156 @@
+import asyncio
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from mini_internet.cli import Launcher
+from mini_internet.config import load_config
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def launcher_args(tmp_path):
+    text = (ROOT / "topology/upper.toml").read_text()
+    with ExitStack() as reservations:
+        ports = {}
+        for port in re.findall(r"(?m)^port = (\d+)$", text):
+            sock = reservations.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+            sock.bind(("127.0.0.1", 0))
+            ports[int(port)] = sock.getsockname()[1]
+        text = re.sub(r"(?m)^port = (\d+)$", lambda match: f"port = {ports[int(match[1])]}", text)
+    topology = tmp_path / "topology.toml"
+    topology.write_text(text)
+    return SimpleNamespace(
+        topology=topology, network_conditions=ROOT / "conditions/none.toml",
+        seed=7, run_id="launcher-test", log_dir=tmp_path / "logs", verbose=True,
+    )
+
+
+def command(args):
+    return [
+        sys.executable, "-u", "-m", "mini_internet",
+        "--topology", str(args.topology),
+        "--network-conditions", str(args.network_conditions),
+        "--seed", str(args.seed), "--run-id", args.run_id,
+        "--log-dir", str(args.log_dir), "--verbose",
+    ]
+
+
+def assert_ports_released(args, except_device=None):
+    config = load_config(args.topology, args.network_conditions)
+    for name, device in config.devices.items():
+        if name != except_device:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.bind(("127.0.0.1", device.host_port))
+
+
+@pytest.mark.parametrize("end", ["", "quit\n"])
+def test_launcher_routes_both_hosts_and_drains_probes(launcher_args, end):
+    result = subprocess.run(
+        command(launcher_args), cwd=ROOT,
+        input="help\ninvalid\nMissing:Host 2:no\nHost 1:Host 2:hello:there\nHost 2:Host 1:reply\n" + end,
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    assert len([event for event in events if event["event"] == "ready"]) == 6
+    responses = [event for event in events if event["event"] == "response"]
+    assert {event["device"] for event in responses} == {"Host 1", "Host 2"}
+    assert len(responses) == 2
+    assert all(event["payload_matches"] for event in responses)
+    assert {event["run_id"] for event in events} == {"launcher-test"}
+    assert all(event["seed"] == f"7:{event['device']}"
+               for event in events if event["event"] == "start")
+    assert "Unknown source host" in result.stderr
+    assert "Use <source>:<destination>:<message>" in result.stderr
+    assert len(list(launcher_args.log_dir.glob("*/*.jsonl"))) == 6
+    assert_ports_released(launcher_args)
+
+
+def test_startup_failure_cleans_up_already_started_devices(launcher_args):
+    config = load_config(launcher_args.topology, launcher_args.network_conditions)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as occupied:
+        occupied.bind(("127.0.0.1", config.routers["Router B"].host_port))
+        result = subprocess.run(
+            command(launcher_args), cwd=ROOT, input="quit\n",
+            capture_output=True, text=True, timeout=15,
+        )
+        assert result.returncode != 0
+        assert "Router B exited" in result.stderr
+        assert "Address already in use" in result.stderr
+        assert_ports_released(launcher_args, except_device="Router B")
+
+
+@pytest.mark.parametrize("input_mode", ["file", "devnull"])
+def test_redirected_input_exits_cleanly(launcher_args, tmp_path, input_mode):
+    commands = tmp_path / "commands.txt"
+    commands.write_text("Host 1:Host 2:from a file\n")
+    with commands.open() as source:
+        result = subprocess.run(
+            command(launcher_args), cwd=ROOT,
+            stdin=source if input_mode == "file" else subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=15,
+        )
+    assert result.returncode == 0, result.stderr
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    responses = [event for event in events if event["event"] == "response"]
+    assert len(responses) == (1 if input_mode == "file" else 0)
+    assert_ports_released(launcher_args)
+
+
+@pytest.mark.parametrize("stop_signal", [signal.SIGINT, signal.SIGTERM])
+def test_interrupt_releases_all_device_ports(launcher_args, tmp_path, stop_signal):
+    output = tmp_path / "launcher.stdout"
+    errors = tmp_path / "launcher.stderr"
+    with output.open("w") as stdout, errors.open("w") as stderr:
+        process = subprocess.Popen(
+            command(launcher_args), cwd=ROOT, stdin=subprocess.PIPE,
+            stdout=stdout, stderr=stderr, text=True,
+        )
+    try:
+        deadline = time.monotonic() + 10
+        while True:
+            assert process.poll() is None, errors.read_text()
+            events = [
+                json.loads(line) for line in output.read_text().splitlines(keepends=True)
+                if line.endswith("\n")
+            ]
+            if sum(event["event"] == "ready" for event in events) == 6:
+                break
+            assert time.monotonic() < deadline, errors.read_text()
+            time.sleep(0.02)
+        process.send_signal(stop_signal)
+        assert process.wait(timeout=10) == 0, errors.read_text()
+        assert "Traceback" not in errors.read_text()
+        assert_ports_released(launcher_args)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+        process.stdin.close()
+
+
+def test_unexpected_device_exit_interrupts_an_idle_wait(launcher_args):
+    async def scenario():
+        config = load_config(launcher_args.topology, launcher_args.network_conditions)
+        launcher = Launcher(config, launcher_args)
+        try:
+            await launcher.start()
+            launcher.devices["Router A"].process.terminate()
+            with pytest.raises(RuntimeError, match="Router A exited"):
+                await asyncio.wait_for(launcher.guard(asyncio.Event().wait()), timeout=3)
+        finally:
+            await launcher.close()
+
+    asyncio.run(scenario())
+    assert_ports_released(launcher_args)

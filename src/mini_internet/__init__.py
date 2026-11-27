@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from mini-internet!")
+"""A configurable virtual network built on UDP."""

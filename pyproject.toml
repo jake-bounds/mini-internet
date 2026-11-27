@@ -10,7 +10,7 @@ requires-python = ">=3.14"
 dependencies = []
 
 [project.scripts]
-mini-internet = "mini_internet:main"
+mini-internet = "mini_internet.cli:main"
 router = "mini_internet.router:main"
 host = "mini_internet.host:main"
 
