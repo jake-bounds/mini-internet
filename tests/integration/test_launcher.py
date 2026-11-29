@@ -33,6 +33,7 @@ def launcher_args(tmp_path):
     return SimpleNamespace(
         topology=topology, network_conditions=ROOT / "conditions/none.toml",
         seed=7, run_id="launcher-test", log_dir=tmp_path / "logs", verbose=True,
+        ack_timeout=0.1, retry_limit=2,
     )
 
 
@@ -43,6 +44,7 @@ def command(args):
         "--network-conditions", str(args.network_conditions),
         "--seed", str(args.seed), "--run-id", args.run_id,
         "--log-dir", str(args.log_dir), "--verbose",
+        "--ack-timeout", str(args.ack_timeout), "--retry-limit", str(args.retry_limit),
     ]
 
 
@@ -74,6 +76,29 @@ def test_launcher_routes_both_hosts_and_drains_probes(launcher_args, end):
     assert "Unknown source host" in result.stderr
     assert "Use <source>:<destination>:<message>" in result.stderr
     assert len(list(launcher_args.log_dir.glob("*/*.jsonl"))) == 6
+    assert_ports_released(launcher_args)
+
+
+def test_launcher_drains_transfer_and_reports_unreachable_destination(launcher_args):
+    result = subprocess.run(
+        command(launcher_args), cwd=ROOT,
+        input="/transfer Host 1:Host 2:0\n"
+              "/transfer Host 1:Host 2:3\n"
+              "/transfer Host 2:Missing:3\nquit\n",
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    deliveries = [event for event in events if event["event"] == "transfer_deliver"]
+    assert [event["sequence"] for event in deliveries] == [1, 2, 3]
+    assert {event["device"] for event in deliveries} == {"Host 2"}
+    complete, = [event for event in events if event["event"] == "transfer_complete"]
+    assert complete["device"] == "Host 1"
+    failed, = [event for event in events if event["event"] == "transfer_failed"]
+    assert (failed["device"], failed["reason"], failed["retransmissions"]) == (
+        "Host 2", "retry_limit", launcher_args.retry_limit,
+    )
+    assert "positive count" in result.stderr
     assert_ports_released(launcher_args)
 
 

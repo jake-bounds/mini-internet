@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 from dataclasses import dataclass
+import math
 import os
 from pathlib import Path
 from random import Random
@@ -11,9 +12,11 @@ import time
 from mini_internet.config import NetworkConfig, load_config
 from mini_internet.events import EventLogger
 from mini_internet.packet import Packet
+from mini_internet.transfer import ACK_TIMEOUT, RETRY_LIMIT, TransferProtocol
 
 PROBE_TIMEOUT = 5
 HOP_LIMIT = 5
+TRANSFER_COMMAND = "/transfer "
 
 
 @dataclass
@@ -22,6 +25,8 @@ class Args:
     topology: Path
     network_conditions: Path
     seed: int
+    ack_timeout: float
+    retry_limit: int
 
 
 @dataclass
@@ -44,6 +49,9 @@ class Host(asyncio.DatagramProtocol):
         network: NetworkConfig,
         rng: Random,
         logger: EventLogger | None = None,
+        *,
+        ack_timeout: float = ACK_TIMEOUT,
+        retry_limit: int = RETRY_LIMIT,
     ) -> None:
         super().__init__()
         self.addr = addr
@@ -53,6 +61,16 @@ class Host(asyncio.DatagramProtocol):
         self.rng = rng
         self.logger = logger if logger is not None else EventLogger(addr)
         self.pending_probes = {}
+        self.transfer = TransferProtocol(
+            addr,
+            loop,
+            self.send,
+            self.logger,
+            HOP_LIMIT,
+            ack_timeout,
+            retry_limit,
+        )
+        self.outgoing_transfers: set[asyncio.Task[None]] = set()
 
     def connection_made(self, transport):
         self.transport = transport
@@ -88,6 +106,10 @@ class Host(asyncio.DatagramProtocol):
                 packet.payload,
             )
             self.send(echo)
+            return
+
+        if packet.msg_type in ("data", "ack"):
+            self.transfer.receive(packet)
             return
 
         self.logger.log(
@@ -149,6 +171,46 @@ class Host(asyncio.DatagramProtocol):
         pending = self.pending_probes.pop(msg_id)
         self.logger.log("timeout", pending.packet, timeout_seconds=timeout)
 
+    def start_transfer(self, request: str):
+        destination, _, count = request.partition(":")
+        try:
+            total = int(count)
+            if not destination.strip() or total < 1:
+                raise ValueError
+        except ValueError:
+            self.logger.log(
+                "transfer_rejected",
+                reason="Use /transfer <destination>:<count>",
+            )
+            return
+
+        task = self.loop.create_task(
+            self.transfer.send_sequence(destination.strip(), total)
+        )
+        self.outgoing_transfers.add(task)
+        task.add_done_callback(self.outgoing_transfers.discard)
+
+
+def parse_transfer_options(parser):
+    parser.add_argument(
+        "--ack-timeout",
+        type=float,
+        default=ACK_TIMEOUT,
+        help="seconds to wait for a transfer acknowledgment",
+    )
+    parser.add_argument(
+        "--retry-limit",
+        type=int,
+        default=RETRY_LIMIT,
+        help="maximum retransmissions per transfer message",
+    )
+    args = parser.parse_args()
+    if not math.isfinite(args.ack_timeout) or args.ack_timeout <= 0:
+        parser.error("--ack-timeout must be finite and positive")
+    if args.retry_limit < 0:
+        parser.error("--retry-limit must be nonnegative")
+    return args
+
 
 def parse_args() -> Args:
     parser = argparse.ArgumentParser()
@@ -159,7 +221,7 @@ def parse_args() -> Args:
         "--seed", type=int, default=int(os.environ.get("SEED", time.time()))
     )
 
-    args = parser.parse_args()
+    args = parse_transfer_options(parser)
     return Args(**args.__dict__)
 
 
@@ -183,7 +245,15 @@ async def start():
 
     cfg = network.hosts[args.addr]
     loop = asyncio.get_running_loop()
-    host = Host(cfg.addr, loop, network, Random(seed), logger)
+    host = Host(
+        cfg.addr,
+        loop,
+        network,
+        Random(seed),
+        logger,
+        ack_timeout=args.ack_timeout,
+        retry_limit=args.retry_limit,
+    )
     transport, protocol = await loop.create_datagram_endpoint(
         lambda: host, local_addr=("127.0.0.1", cfg.host_port)
     )
@@ -198,6 +268,10 @@ async def start():
             except EOFError:
                 break
 
+            if cin.startswith(TRANSFER_COMMAND):
+                protocol.start_transfer(cin.removeprefix(TRANSFER_COMMAND))
+                continue
+
             if cin.find(":") == -1:
                 print(
                     "To send a probe, type <dest_addr>:<msg> separated by a colon and press enter.",
@@ -207,6 +281,7 @@ async def start():
 
             dest_addr, msg = cin.split(":", 1)
             protocol.send_probe(dest_addr, msg.encode())
+        await asyncio.gather(*host.outgoing_transfers)
     finally:
         transport.close()
 
