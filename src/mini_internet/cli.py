@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 import json
 import os
@@ -43,7 +44,8 @@ class Launcher:
         task = asyncio.create_task(operation)
         try:
             done, _ = await asyncio.wait(
-                (task, self.failed), timeout=timeout,
+                (task, self.failed),
+                timeout=timeout,
                 return_when=asyncio.FIRST_COMPLETED,
             )
             if self.failed in done:
@@ -58,28 +60,43 @@ class Launcher:
 
     async def start(self):
         self.args.log_dir.mkdir(parents=True, exist_ok=True)
-        self.log_dir = Path(tempfile.mkdtemp(
-            prefix=f"{quote(self.args.run_id, safe='')}-", dir=self.args.log_dir,
-        ))
+        self.log_dir = Path(
+            tempfile.mkdtemp(
+                prefix=f"{quote(self.args.run_id, safe='')}-",
+                dir=self.args.log_dir,
+            )
+        )
         print(f"Run: {self.args.run_id}  Seed: {self.args.seed}", file=sys.stderr)
         print(f"Logs: {self.log_dir}", file=sys.stderr)
-        for module, configs in (("router", self.config.routers), ("host", self.config.hosts)):
+        for module, configs in (
+            ("router", self.config.routers),
+            ("host", self.config.hosts),
+        ):
             options = []
             if module == "host":
                 options = [
-                    "--ack-timeout", str(self.args.ack_timeout),
-                    "--retry-limit", str(self.args.retry_limit),
+                    "--ack-timeout",
+                    str(self.args.ack_timeout),
+                    "--retry-limit",
+                    str(self.args.retry_limit),
                 ]
             for address in configs:
                 filename = quote(address, safe=" ")
                 error_path = self.log_dir / f"{filename}.stderr.log"
                 with error_path.open("w") as errors:
                     process = await asyncio.create_subprocess_exec(
-                        sys.executable, "-u", "-m", f"mini_internet.{module}",
-                        "--addr", address,
-                        "--topology", str(self.args.topology),
-                        "--network-conditions", str(self.args.network_conditions),
-                        "--seed", str(self.args.seed),
+                        sys.executable,
+                        "-u",
+                        "-m",
+                        f"mini_internet.{module}",
+                        "--addr",
+                        address,
+                        "--topology",
+                        str(self.args.topology),
+                        "--network-conditions",
+                        str(self.args.network_conditions),
+                        "--seed",
+                        str(self.args.seed),
                         *options,
                         env={**os.environ, "RUN_ID": self.args.run_id},
                         stdin=asyncio.subprocess.PIPE,
@@ -88,11 +105,15 @@ class Launcher:
                     )
                 device = Device(process, self.log_dir / f"{filename}.jsonl", error_path)
                 self.devices[address] = device
-                self.readers.append(asyncio.create_task(self.read_events(address, device)))
+                self.readers.append(
+                    asyncio.create_task(self.read_events(address, device))
+                )
                 try:
                     await self.guard(device.ready.wait(), timeout=10)
                 except TimeoutError as exc:
-                    raise RuntimeError(f"{address} did not become ready. See {error_path}") from exc
+                    raise RuntimeError(
+                        f"{address} did not become ready. See {error_path}"
+                    ) from exc
 
     async def read_events(self, address, device):
         try:
@@ -119,11 +140,20 @@ class Launcher:
                         print(event["reason"], file=sys.stderr)
                         device.started.put_nowait(event)
                     elif kind in ("transfer_complete", "transfer_failed"):
-                        self.pending.discard((address, "transfer", event["transfer_id"]))
+                        self.pending.discard(
+                            (address, "transfer", event["transfer_id"])
+                        )
                         if not self.pending:
                             self.drained.set()
-                        result = "completed" if kind == "transfer_complete" else f"failed ({event['reason']})"
-                        print(f"{address}: transfer {event['transfer_id']} {result}", file=sys.stderr)
+                        result = (
+                            "completed"
+                            if kind == "transfer_complete"
+                            else f"failed ({event['reason']})"
+                        )
+                        print(
+                            f"{address}: transfer {event['transfer_id']} {result}",
+                            file=sys.stderr,
+                        )
                     elif kind in ("response", "timeout"):
                         self.pending.discard((address, "probe", event["msg_id"]))
                         if not self.pending:
@@ -159,14 +189,23 @@ class Launcher:
         fields = line.removeprefix(TRANSFER_COMMAND).split(":", 2)
         if len(fields) != 3 or not fields[1].strip():
             if transfer:
-                print("Use /transfer <source>:<destination>:<positive count>.", file=sys.stderr)
+                print(
+                    "Use /transfer <source>:<destination>:<positive count>.",
+                    file=sys.stderr,
+                )
             else:
-                print("Use <source>:<destination>:<message>, or help/quit.", file=sys.stderr)
+                print(
+                    "Use <source>:<destination>:<message>, or help/quit.",
+                    file=sys.stderr,
+                )
             return True
         source, destination, payload = fields
         source, destination = source.strip(), destination.strip()
         if source not in self.config.hosts:
-            print(f"Unknown source host {source!r}. Type hosts to list hosts.", file=sys.stderr)
+            print(
+                f"Unknown source host {source!r}. Type hosts to list hosts.",
+                file=sys.stderr,
+            )
             return True
         stream = self.devices[source].process.stdin
         prefix = TRANSFER_COMMAND if transfer else ""
@@ -178,7 +217,10 @@ class Launcher:
 
     def show_help(self):
         print(f"Hosts: {', '.join(self.config.hosts)}", file=sys.stderr)
-        print("Send: <source>:<destination>:<message> (e.g. Host 1:Host 2:hello)", file=sys.stderr)
+        print(
+            "Send: <source>:<destination>:<message> (e.g. Host 1:Host 2:hello)",
+            file=sys.stderr,
+        )
         print("Transfer: /transfer <source>:<destination>:<count>", file=sys.stderr)
         print("Commands: hosts, help, quit. Ctrl-C stops immediately.", file=sys.stderr)
 
@@ -188,26 +230,39 @@ class Launcher:
             file=sys.stderr,
         )
         self.show_help()
-        mode = os.fstat(sys.stdin.fileno()).st_mode
-        if stat.S_ISREG(mode) or (stat.S_ISCHR(mode) and not sys.stdin.isatty()):
+        stdin_fd = sys.stdin.fileno()
+        mode = os.fstat(stdin_fd).st_mode
+        is_terminal = sys.stdin.isatty()
+        if stat.S_ISREG(mode) or (stat.S_ISCHR(mode) and not is_terminal):
             for line in sys.stdin:
                 if not await self.command(line):
                     break
         else:
-            reader = asyncio.StreamReader()
-            transport, _ = await asyncio.get_running_loop().connect_read_pipe(
-                lambda: asyncio.StreamReaderProtocol(reader), sys.stdin,
+            # asyncio makes its input nonblocking. Stdin, stdout, and stderr
+            # can share a terminal's open file description, so reopen it for input.
+            input_stream = (
+                open(os.ttyname(stdin_fd), "rb", buffering=0)
+                if is_terminal
+                else nullcontext(sys.stdin)
             )
-            try:
-                while line := await reader.readline():
-                    if not await self.command(line.decode()):
-                        break
-            finally:
-                transport.close()
+            with input_stream as pipe:
+                reader = asyncio.StreamReader()
+                transport, _ = await asyncio.get_running_loop().connect_read_pipe(
+                    lambda: asyncio.StreamReaderProtocol(reader),
+                    pipe,
+                )
+                try:
+                    while line := await reader.readline():
+                        if not await self.command(line.decode()):
+                            break
+                finally:
+                    transport.close()
         if self.pending:
             print("Waiting for pending network operations...", file=sys.stderr)
         has_transfer = any(kind == "transfer" for _, kind, _ in self.pending)
-        await self.guard(self.drained.wait(), timeout=None if has_transfer else PROBE_TIMEOUT + 1)
+        await self.guard(
+            self.drained.wait(), timeout=None if has_transfer else PROBE_TIMEOUT + 1
+        )
 
     async def close(self):
         self.closing = True
@@ -219,7 +274,9 @@ class Launcher:
                     pass
         try:
             await asyncio.wait_for(
-                asyncio.gather(*(device.process.wait() for device in self.devices.values())),
+                asyncio.gather(
+                    *(device.process.wait() for device in self.devices.values())
+                ),
                 timeout=3,
             )
         except TimeoutError:
@@ -229,7 +286,9 @@ class Launcher:
                         device.process.kill()
                     except ProcessLookupError:
                         pass
-            await asyncio.gather(*(device.process.wait() for device in self.devices.values()))
+            await asyncio.gather(
+                *(device.process.wait() for device in self.devices.values())
+            )
         await asyncio.gather(*self.readers)
         for device in self.devices.values():
             device.process.stdin.close()
@@ -241,26 +300,37 @@ def parse_args():
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
-        "--topology", type=Path, default=Path("topology/upper.toml"),
+        "--topology",
+        type=Path,
+        default=Path("topology/upper.toml"),
         help="topology configuration",
     )
     parser.add_argument(
-        "--network-conditions", type=Path, default=Path("conditions/none.toml"),
+        "--network-conditions",
+        type=Path,
+        default=Path("conditions/none.toml"),
         help="link loss and delay configuration",
     )
     parser.add_argument(
-        "--seed", type=int, default=os.environ.get("SEED", "1"),
+        "--seed",
+        type=int,
+        default=os.environ.get("SEED", "1"),
         help="shared random seed (also reads SEED)",
     )
     parser.add_argument(
-        "--run-id", default=os.environ.get("RUN_ID") or secrets.token_hex(4),
+        "--run-id",
+        default=os.environ.get("RUN_ID") or secrets.token_hex(4),
         help="shared run identifier (also reads RUN_ID)",
     )
     parser.add_argument(
-        "--log-dir", type=Path, default=Path("logs"),
+        "--log-dir",
+        type=Path,
+        default=Path("logs"),
         help="parent directory for run logs",
     )
-    parser.add_argument("--verbose", action="store_true", help="also stream JSON events to stdout")
+    parser.add_argument(
+        "--verbose", action="store_true", help="also stream JSON events to stdout"
+    )
     return parse_transfer_options(parser)
 
 
@@ -281,7 +351,7 @@ def main():
     try:
         config = load_config(args.topology, args.network_conditions)
         asyncio.run(run(args, config))
-    except (KeyboardInterrupt, asyncio.CancelledError):
+    except KeyboardInterrupt, asyncio.CancelledError:
         pass
     except (OSError, ValueError, RuntimeError, TimeoutError) as exc:
         raise SystemExit(f"Cannot run mini-internet: {exc}") from exc
