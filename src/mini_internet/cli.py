@@ -79,7 +79,13 @@ class Launcher:
                     str(self.args.ack_timeout),
                     "--retry-limit",
                     str(self.args.retry_limit),
+                    "--send-interval",
+                    str(self.args.send_interval),
+                    "--observation-timeout",
+                    str(self.args.observation_timeout),
                 ]
+                if self.args.best_effort:
+                    options.append("--best-effort")
             for address in configs:
                 filename = quote(address, safe=" ")
                 error_path = self.log_dir / f"{filename}.stderr.log"
@@ -139,17 +145,21 @@ class Launcher:
                     elif kind == "transfer_rejected":
                         print(event["reason"], file=sys.stderr)
                         device.started.put_nowait(event)
-                    elif kind in ("transfer_complete", "transfer_failed"):
+                    elif kind in (
+                        "transfer_complete", "transfer_failed", "transfer_observation_end",
+                    ):
                         self.pending.discard(
                             (address, "transfer", event["transfer_id"])
                         )
                         if not self.pending:
                             self.drained.set()
-                        result = (
-                            "completed"
-                            if kind == "transfer_complete"
-                            else f"failed ({event['reason']})"
-                        )
+                        match kind:
+                            case "transfer_complete":
+                                result = "completed"
+                            case "transfer_failed":
+                                result = f"failed ({event['reason']})"
+                            case "transfer_observation_end":
+                                result = "finished observing best-effort delivery"
                         print(
                             f"{address}: transfer {event['transfer_id']} {result}",
                             file=sys.stderr,

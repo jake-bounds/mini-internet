@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from measurements.compare_transfer import transfer_stats
 from mini_internet.cli import Launcher
 from mini_internet.config import load_config
 
@@ -45,6 +46,9 @@ def launcher_args(tmp_path):
         verbose=True,
         ack_timeout=0.1,
         retry_limit=2,
+        best_effort=False,
+        send_interval=0.0,
+        observation_timeout=0.5,
     )
 
 
@@ -137,6 +141,32 @@ def test_launcher_drains_transfer_and_reports_unreachable_destination(launcher_a
     (rejected,) = [event for event in events if event["event"] == "transfer_rejected"]
     assert rejected["device"] == "Host 1"
     assert rejected["reason"] and rejected["reason"] in result.stderr
+    assert_ports_released(launcher_args)
+
+
+def test_best_effort_counts_deliveries_after_a_loss(launcher_args):
+    launcher_args.network_conditions = ROOT / "conditions/baseline/delay0_loss05.toml"
+    result = subprocess.run(
+        command(launcher_args) + [
+            "--best-effort", "--send-interval", "0.01", "--observation-timeout", "0.1",
+        ],
+        cwd=ROOT, input="/transfer Host 1:Host 2:20\nquit\n",
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    delivered = [event["sequence"] for event in events if event["event"] == "transfer_deliver"]
+    assert delivered == [sequence for sequence in range(1, 21) if sequence != 14]
+    assert not any(event["msg_type"] == "ack" for event in events)
+
+    (sender,) = launcher_args.log_dir.glob("*/Host 1.jsonl")
+    (receiver,) = launcher_args.log_dir.glob("*/Host 2.jsonl")
+    stats = transfer_stats(sender, receiver)
+    assert stats["unique_delivered"] == 19
+    assert stats["delivery_fraction"] == 0.95
+    assert stats["complete_sequence"] is False
+    assert stats["retransmissions"] == 0
+    assert stats["sender_outcome"] == "transfer_observation_end"
     assert_ports_released(launcher_args)
 
 

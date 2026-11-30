@@ -26,7 +26,7 @@ quit
 
 * `help` shows the commands
 
-* `quit` or EOF waits for pending probes to receive a reply or time out, then stops all devices. Ctrl-C stops immediately. 
+* `quit` or EOF waits for pending probes and transfers, then stops all devices. Ctrl-C stops immediately.
 
 Device failures stop the launcher with an error and clean up the remaining processes.
 
@@ -52,6 +52,13 @@ Run the acceptance scenarios with pytest:
 
 ```
 uv run pytest
+```
+
+# Measurements
+
+```bash
+uv run python -m measurements.baseline
+uv run python -m measurements.compare_transfer
 ```
 
 # Configuration

@@ -11,6 +11,7 @@ from mini_internet.packet import Packet
 
 ACK_TIMEOUT = 1.0
 RETRY_LIMIT = 3
+OBSERVATION_TIMEOUT = 0.5
 
 
 @dataclass
@@ -30,6 +31,8 @@ class TransferProtocol:
         hop_limit: int,
         ack_timeout: float = ACK_TIMEOUT,
         retry_limit: int = RETRY_LIMIT,
+        send_interval: float = 0.0,
+        observation_timeout: float = OBSERVATION_TIMEOUT,
     ):
         self.address = address
         self.loop = loop
@@ -38,22 +41,29 @@ class TransferProtocol:
         self.hop_limit = hop_limit
         self.ack_timeout = ack_timeout
         self.retry_limit = retry_limit
+        self.send_interval = send_interval
+        self.observation_timeout = observation_timeout
         self.acknowledgments: dict[tuple[str, str], asyncio.Future[None]] = {}
         self.incoming: dict[tuple[str, str], IncomingTransfer] = {}
 
-    async def send_sequence(self, destination: str, total: int) -> None:
+    async def send_sequence(
+        self, destination: str, total: int, *, best_effort: bool = False
+    ) -> None:
         if total < 1:
             raise ValueError("Message count must be positive")
         transfer_id = secrets.token_hex(8)
         started_at = self.loop.time()
+        next_send_at = started_at
         retransmissions = 0
+        mode = "best-effort" if best_effort else "stop-and-wait"
+        attempts = 1 if best_effort else self.retry_limit + 1
         for sequence in range(1, total + 1):
             packet = Packet(
                 self.address,
                 destination,
                 f"{transfer_id}:{sequence}",
                 self.hop_limit,
-                "data",
+                "once" if best_effort else "data",
                 json.dumps({"total": total, "message": f"message-{sequence}"}).encode(),
             )
             if sequence == 1:
@@ -62,6 +72,9 @@ class TransferProtocol:
                     packet,
                     transfer_id=transfer_id,
                     total=total,
+                    mode=mode,
+                    send_interval=self.send_interval,
+                    observation_timeout=self.observation_timeout if best_effort else None,
                     ack_timeout=self.ack_timeout,
                     retry_limit=self.retry_limit,
                 )
@@ -78,10 +91,17 @@ class TransferProtocol:
                 return
 
             key = (destination, packet.msg_id)
-            acknowledgment = self.loop.create_future()
-            self.acknowledgments[key] = acknowledgment
+            acknowledgment = None
+            if not best_effort:
+                acknowledgment = self.loop.create_future()
+                self.acknowledgments[key] = acknowledgment
             try:
-                for attempt in range(self.retry_limit + 1):
+                for attempt in range(attempts):
+                    delay = next_send_at - self.loop.time()
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                    if acknowledgment is not None and acknowledgment.done():
+                        break
                     if attempt:
                         retransmissions += 1
                         self.logger.log(
@@ -92,6 +112,9 @@ class TransferProtocol:
                             attempt=attempt + 1,
                         )
                     self.send(packet)
+                    next_send_at = self.loop.time() + self.send_interval
+                    if acknowledgment is None:
+                        break
                     await asyncio.wait((acknowledgment,), timeout=self.ack_timeout)
                     if acknowledgment.done():
                         break
@@ -107,16 +130,28 @@ class TransferProtocol:
                     )
                     return
             finally:
-                self.acknowledgments.pop(key)
-                acknowledgment.cancel()
+                if acknowledgment is not None:
+                    self.acknowledgments.pop(key)
+                    acknowledgment.cancel()
 
+        observation_deadline = None
+        if best_effort:
+            observation_deadline = self.loop.time() + self.observation_timeout
+            await asyncio.sleep(self.observation_timeout)
         self.logger.log(
-            "transfer_complete",
+            "transfer_observation_end" if best_effort else "transfer_complete",
             packet,
             transfer_id=transfer_id,
             total=total,
             retransmissions=retransmissions,
             elapsed_seconds=self.loop.time() - started_at,
+            observation_deadline=observation_deadline,
+        )
+
+    def deliver(self, packet: Packet, transfer_id: str, sequence: int, total: int, message: str):
+        self.logger.log(
+            "transfer_deliver", packet, transfer_id=transfer_id, sequence=sequence,
+            total=total, payload=message, delivered_at=self.loop.time(),
         )
 
     def receive(self, packet: Packet) -> None:
@@ -150,6 +185,10 @@ class TransferProtocol:
             self.logger.log("drop", packet, reason="malformed_transfer")
             return
 
+        if packet.msg_type == "once":
+            self.deliver(packet, transfer_id, sequence, total, message)
+            return
+
         key = (packet.source_addr, transfer_id)
         transfer = self.incoming.get(key)
 
@@ -175,20 +214,13 @@ class TransferProtocol:
         # Deliver packet
         if sequence == transfer.next_sequence:
             transfer.next_sequence += 1
-            self.logger.log(
-                "transfer_deliver",
-                packet,
-                transfer_id=transfer_id,
-                sequence=sequence,
-                total=total,
-                payload=message,
-            )
+            self.deliver(packet, transfer_id, sequence, total, message)
             if transfer.expiry is not None:
                 transfer.expiry.cancel()
 
             # ACK can get lost until max retries, and so can next DATA, so wait both max retries.
             windows = 1 if sequence == total else 2
-            linger = windows * (self.retry_limit + 1) * self.ack_timeout
+            linger = windows * (self.retry_limit + 1) * max(self.ack_timeout, self.send_interval)
             transfer.expiry = self.loop.call_later(linger, self.incoming.pop, key)
 
         # Duplicate packet

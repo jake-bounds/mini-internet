@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 from dataclasses import dataclass
+from itertools import count
 import math
 import os
 from pathlib import Path
@@ -12,7 +13,12 @@ import time
 from mini_internet.config import NetworkConfig, load_config
 from mini_internet.events import EventLogger
 from mini_internet.packet import Packet
-from mini_internet.transfer import ACK_TIMEOUT, RETRY_LIMIT, TransferProtocol
+from mini_internet.transfer import (
+    ACK_TIMEOUT,
+    OBSERVATION_TIMEOUT,
+    RETRY_LIMIT,
+    TransferProtocol,
+)
 
 PROBE_TIMEOUT = 5
 HOP_LIMIT = 5
@@ -27,6 +33,9 @@ class Args:
     seed: int
     ack_timeout: float
     retry_limit: int
+    best_effort: bool
+    send_interval: float
+    observation_timeout: float
 
 
 @dataclass
@@ -52,6 +61,9 @@ class Host(asyncio.DatagramProtocol):
         *,
         ack_timeout: float = ACK_TIMEOUT,
         retry_limit: int = RETRY_LIMIT,
+        best_effort: bool = False,
+        send_interval: float = 0.0,
+        observation_timeout: float = OBSERVATION_TIMEOUT,
     ) -> None:
         super().__init__()
         self.addr = addr
@@ -61,6 +73,9 @@ class Host(asyncio.DatagramProtocol):
         self.rng = rng
         self.logger = logger if logger is not None else EventLogger(addr)
         self.pending_probes = {}
+        self.probe_prefix = secrets.token_hex(8)
+        self.probe_numbers = count(1)
+        self.best_effort = best_effort
         self.transfer = TransferProtocol(
             addr,
             loop,
@@ -69,6 +84,8 @@ class Host(asyncio.DatagramProtocol):
             HOP_LIMIT,
             ack_timeout,
             retry_limit,
+            send_interval,
+            observation_timeout,
         )
         self.outgoing_transfers: set[asyncio.Task[None]] = set()
 
@@ -108,7 +125,7 @@ class Host(asyncio.DatagramProtocol):
             self.send(echo)
             return
 
-        if packet.msg_type in ("data", "ack"):
+        if packet.msg_type in ("data", "ack", "once"):
             self.transfer.receive(packet)
             return
 
@@ -146,7 +163,7 @@ class Host(asyncio.DatagramProtocol):
             self.loop.call_later(delay / 1000, send)
 
     def send_probe(self, dest_addr: str, payload: bytes):
-        msg_id = secrets.token_hex(2)
+        msg_id = f"{self.probe_prefix}:{next(self.probe_numbers)}"
         packet = Packet(self.addr, dest_addr, msg_id, HOP_LIMIT, "probe", payload)
         start_time = time.monotonic()
         timer = self.loop.call_later(
@@ -185,7 +202,7 @@ class Host(asyncio.DatagramProtocol):
             return
 
         task = self.loop.create_task(
-            self.transfer.send_sequence(destination.strip(), total)
+            self.transfer.send_sequence(destination.strip(), total, best_effort=self.best_effort)
         )
         self.outgoing_transfers.add(task)
         task.add_done_callback(self.outgoing_transfers.discard)
@@ -204,11 +221,27 @@ def parse_transfer_options(parser):
         default=RETRY_LIMIT,
         help="maximum retransmissions per transfer message",
     )
+    parser.add_argument(
+        "--best-effort", action="store_true",
+        help="send each transfer message once without acknowledgments",
+    )
+    parser.add_argument(
+        "--send-interval", type=float, default=0.0,
+        help="minimum seconds between transfer data attempts",
+    )
+    parser.add_argument(
+        "--observation-timeout", type=float, default=OBSERVATION_TIMEOUT,
+        help="seconds to observe delivery after the last best-effort send",
+    )
     args = parser.parse_args()
     if not math.isfinite(args.ack_timeout) or args.ack_timeout <= 0:
         parser.error("--ack-timeout must be finite and positive")
     if args.retry_limit < 0:
         parser.error("--retry-limit must be nonnegative")
+    if not math.isfinite(args.send_interval) or args.send_interval < 0:
+        parser.error("--send-interval must be finite and nonnegative")
+    if not math.isfinite(args.observation_timeout) or args.observation_timeout <= 0:
+        parser.error("--observation-timeout must be finite and positive")
     return args
 
 
@@ -253,6 +286,9 @@ async def start():
         logger,
         ack_timeout=args.ack_timeout,
         retry_limit=args.retry_limit,
+        best_effort=args.best_effort,
+        send_interval=args.send_interval,
+        observation_timeout=args.observation_timeout,
     )
     transport, protocol = await loop.create_datagram_endpoint(
         lambda: host, local_addr=("127.0.0.1", cfg.host_port)
