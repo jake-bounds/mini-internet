@@ -11,6 +11,15 @@ uv sync --locked
 uv run mini-internet
 ```
 
+or if you want to see logs for each process:
+
+```bash
+uv run mini-internet --verbose
+./run.bash [--run-args]
+```
+
+The bash script adds the verbose flag and pipes the output to JQ for readability.
+
 It generates a shared run ID and saves each device's JSON events and
 stderr in a new run directory under `logs/`.
 
