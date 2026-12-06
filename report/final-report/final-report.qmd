@@ -1,0 +1,79 @@
+---
+title: Final Project Report
+subtitle: CSCI-4550-01
+author: Jake Bounds
+date: December 6, 2026
+format: pdf
+---
+
+# Problem and Architecture
+
+The [mini-internet project](https://github.com/jake-bounds/mini-internet) (github:jake-bounds/mini-internet) is a configurable, simulated network of hosts communicating through routers. Each network device is an individual process on the host machine forwarding packets to their next hop based on static routing tables. In addition to basic best-effort probing and echoing, the project is extended with stop-and-wait ARQ for in-order, exactly-once delivery of sequences of packets.
+
+# Key Design Decisions
+
+## Packet Format
+
+Packets are Python dataclasses with the following fields: `source_addr`, `dest_addr`, `msg_id`, `hop_limit`, `msg_type`, `payload`. `msg_type` defines whether a packet is a probe, echo, data, marking a packet in an ARQ sequence; or acknowledgement packet. A host receiving a probe packet sends an echo packet back to the `source_addr`. A host receiving a data packet does various book-keeping and responds with an ACK.
+
+Packets are sent over UDP as UTF-8-encoded JSON objects with a base64-encoded `payload` field.
+
+## Static Routing and Network Conditions
+
+Network topologies and network conditions are defined in .toml files in the `topology` and `conditions` directories. Topology configuration files define the virtual addresses of each host and router, the router each host forwards outbound packets to, and the next-hop table for each router. Network conditions configuration files define packet loss rates and transmission delays for specified links.
+
+Network devices are launched with targeted configuration file paths supplied through the `--topology` and `--network-conditions` flags and then load them into memory. 
+
+## Asynchronous Hosts
+
+Host processes are able to process inbound and outbound packets along with simulated transmission delay through `asyncio`. Each outbound probe spawns a timer which marks the probe as failed on expiry. If that host receives an echo packet and finds the respective timer for that packet, it cancels it and marks the probe as successful.
+
+Stop-and-wait is similarly implemented with `asyncio.Future`. For each packet in an outbound sequence, a Future is stored keyed by its `msg_id`, which itself contains the ID of the sequence and the sequence number of the packet. The async sending context sends the packet and awaits the stored future. Then when the host ever receives an ACK, it sets any future stored based on the ACK packet's `msg_id`, which signals any sending context waiting on that future to move on to the next packet in its sequence.
+
+# Experiment Setup
+
+To simplify testing, acceptance tests are performed through `pytest` with a process manager fixture that spawns all relevant processes and provides helper functions for consuming tests to wait for events such as dropping a packet for a given reason, or receiving a packet successfully.
+
+Measurements are performed through a fixture that runs the `mini-internet` CLI as a user would normally run it and processing the resulting logs.
+
+The network topology follows the example from the project specification, and the upper route is used.
+
+# Results and Interpretation
+
+The following table shows the average successful delivery rate and RTT of best-effort probing and echoing at varying levels of bidirectional delay and packet loss. Each row is 3 runs with 20 probes each.
+
+| Added delay per direction | Link loss | Matching replies | Successful RTT (ms) | Timeouts per run |
+|---:|---:|---:|---:|---:|
+| 0 ms | 0% | 100.0 ± 0.0% | 1.79 ± 0.03 | 0.0 ± 0.0 |
+| 0 ms | 5% | 90.0 ± 8.7% | 2.00 ± 0.28 | 2.0 ± 1.7 |
+| 100 ms | 0% | 100.0 ± 0.0% | 204.36 ± 0.13 | 0.0 ± 0.0 |
+| 100 ms | 5% | 90.0 ± 5.0% | 204.43 ± 0.24 | 2.0 ± 1.0 |
+
+Adding 100 ms in each direction raised the round-trip time by about 200 ms. At 5% loss, about 90% of probes received matching replies. That is close to the expected 90.25% because both the probe and its echo had to cross the lossy link.
+
+The following table shows the delivery rate, retransmission counts, and average elapsed time of best-effort sequence transfer versus stop-and-wait. Each row is 3 transfers with a size of 100 packets each.
+
+| Mode | Link loss | Delivery rate | Complete runs | Retransmissions | Elapsed time (s) |
+|---|---:|---:|---:|---:|---:|
+| Best effort | 0% | 100.0 ± 0.0% | 3/3 | 0.0 ± 0.0 | 2.597 ± 0.001 |
+| Stop-and-wait | 0% | 100.0 ± 0.0% | 3/3 | 0.0 ± 0.0 | 2.094 ± 0.001 |
+| Best effort | 5% | 94.7 ± 2.9% | 0/3 | 0.0 ± 0.0 | 2.595 ± 0.002 |
+| Stop-and-wait | 5% | 100.0 ± 0.0% | 3/3 | 13.3 ± 2.5 | 5.466 ± 0.630 |
+
+At 5% loss, stop-and-wait delivered all 100 messages in every run. Best effort averaged 94.7% delivery and missed at least one message in every run. Stop-and-wait took about 3.37 seconds longer at 5% loss than at 0% loss, which is consistent with 13.3 retries at a 0.25-second timeout.
+
+## Wireshark
+
+Wireshark traces of a probe/echo exchange and of a reliable transfer with a retry are included in the `evidence` directory, as `upper.pcap` and `track-b-retransmission.pcap` respectively.
+
+In `evidence/upper.pcap`, Host 1 sends probe 2dc4 to Host 2 through Routers A, B, and D (frames 1, 4, 6, and 8). Host 2 echoes the same message ID and payload, msg-h1, along the reverse path (frames 11, 13, 15, and 16). The hop limit decreases from 5 to 2 in each direction. Frame 16 shows the difference between the UDP hop and the virtual endpoints: the UDP packet goes from Router A (127.0.0.1:31217) to Host 1 (127.0.0.1:31215), while the JSON header identifies Host 2 as the source and Host 1 as the destination.
+
+The Track B capture shows recovery from a lost final acknowledgment. Host 1 sends DATA #5 in frames 33–36, and Host 2 delivers it and sends ACK #5. The ACK reaches Router B in frame 38, where the router log records the drop. After about 250 ms, Host 1 retransmits DATA #5 with the same message ID in frames 39–42. Host 2 recognizes the duplicate and sends another ACK without delivering the message twice. The second ACK reaches Host 1 in frame 46, completing the transfer.
+
+# Limitations
+
+Only stop-and-wait ARQ is implemented for the extension. There is no pipelining, so throughput diminishes under scenarios with high RTT. There is also no integrity verification or checksumming. The project implementation ensures packets in a sequence are received by a consumer once and in order, but it doesn't ensure the contents of packets are intact; though in the scope of this project, an issue is rare as the communication is done over the loopback interface.
+
+# Contributions
+
+As I worked alone on this project, I was responsible for implementing everything in the project, which includes the core network and stop-and-wait ARQ.
