@@ -8,7 +8,7 @@ format: pdf
 
 # Problem and Architecture
 
-The [mini-internet project](https://github.com/jake-bounds/mini-internet) (github:jake-bounds/mini-internet) is a configurable, simulated network of hosts communicating through routers. Each network device is an individual process on the host machine forwarding packets to their next hop based on static routing tables. In addition to basic best-effort probing and echoing, the project is extended with stop-and-wait ARQ for in-order, exactly-once delivery of sequences of packets.
+The [mini-internet project](https://github.com/jake-bounds/mini-internet) (github:jake-bounds/mini-internet@[e7a3b2c4f8f13bb352cc788979f4debed99337a7](https://github.com/jake-bounds/mini-internet/tree/e7a3b2c4f8f13bb352cc788979f4debed99337a7)) is a configurable, simulated network of hosts communicating through routers. Each network device is an individual process on the host machine forwarding packets to their next hop based on static routing tables. In addition to basic best-effort probing and echoing, the project is extended with stop-and-wait ARQ for in-order, exactly-once delivery of sequences of packets.
 
 # Key Design Decisions
 
