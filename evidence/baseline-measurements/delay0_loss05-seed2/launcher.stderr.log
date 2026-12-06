@@ -1,0 +1,22 @@
+Run: delay0_loss05-seed2  Seed: 2
+Logs: /Users/jake/Homework/csci-4550/mini-internet/logs/baseline-1ea3_epf/delay0_loss05-seed2/delay0_loss05-seed2-udc1hple
+Host 1: b260ae49a4cebb46:1 response in 1.06 ms
+Host 1: b260ae49a4cebb46:2 response in 2.07 ms
+Host 1: b260ae49a4cebb46:3 response in 1.88 ms
+Host 1: b260ae49a4cebb46:4 response in 1.81 ms
+Host 1: b260ae49a4cebb46:5 response in 1.76 ms
+Host 1: b260ae49a4cebb46:6 response in 2.50 ms
+Host 1: b260ae49a4cebb46:7 response in 0.99 ms
+Host 1: b260ae49a4cebb46:8 response in 2.18 ms
+Host 1: b260ae49a4cebb46:9 response in 2.45 ms
+Host 1: b260ae49a4cebb46:10 response in 2.12 ms
+Host 1: b260ae49a4cebb46:12 response in 2.65 ms
+Host 1: b260ae49a4cebb46:13 response in 2.14 ms
+Host 1: b260ae49a4cebb46:14 response in 2.80 ms
+Host 1: b260ae49a4cebb46:15 response in 1.91 ms
+Host 1: b260ae49a4cebb46:16 response in 2.53 ms
+Host 1: b260ae49a4cebb46:17 response in 2.45 ms
+Host 1: b260ae49a4cebb46:18 response in 1.95 ms
+Host 1: b260ae49a4cebb46:19 response in 2.72 ms
+Host 1: b260ae49a4cebb46:20 response in 2.33 ms
+Host 1: b260ae49a4cebb46:11 timed out

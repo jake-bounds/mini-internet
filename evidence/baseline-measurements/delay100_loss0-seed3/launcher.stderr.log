@@ -1,0 +1,22 @@
+Run: delay100_loss0-seed3  Seed: 3
+Logs: /Users/jake/Homework/csci-4550/mini-internet/logs/baseline-1ea3_epf/delay100_loss0-seed3/delay100_loss0-seed3-km8aypes
+Host 1: 9586568ab84c2e35:1 response in 203.77 ms
+Host 1: 9586568ab84c2e35:2 response in 205.07 ms
+Host 1: 9586568ab84c2e35:3 response in 204.48 ms
+Host 1: 9586568ab84c2e35:4 response in 204.51 ms
+Host 1: 9586568ab84c2e35:5 response in 203.96 ms
+Host 1: 9586568ab84c2e35:6 response in 204.46 ms
+Host 1: 9586568ab84c2e35:7 response in 203.44 ms
+Host 1: 9586568ab84c2e35:8 response in 204.77 ms
+Host 1: 9586568ab84c2e35:9 response in 204.26 ms
+Host 1: 9586568ab84c2e35:10 response in 204.48 ms
+Host 1: 9586568ab84c2e35:11 response in 203.44 ms
+Host 1: 9586568ab84c2e35:12 response in 204.21 ms
+Host 1: 9586568ab84c2e35:13 response in 204.71 ms
+Host 1: 9586568ab84c2e35:14 response in 204.07 ms
+Host 1: 9586568ab84c2e35:15 response in 203.88 ms
+Host 1: 9586568ab84c2e35:16 response in 203.49 ms
+Host 1: 9586568ab84c2e35:17 response in 204.77 ms
+Host 1: 9586568ab84c2e35:18 response in 203.71 ms
+Host 1: 9586568ab84c2e35:19 response in 204.30 ms
+Host 1: 9586568ab84c2e35:20 response in 204.64 ms

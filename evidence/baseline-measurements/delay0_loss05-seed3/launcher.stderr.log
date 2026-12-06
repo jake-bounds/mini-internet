@@ -1,0 +1,22 @@
+Run: delay0_loss05-seed3  Seed: 3
+Logs: /Users/jake/Homework/csci-4550/mini-internet/logs/baseline-1ea3_epf/delay0_loss05-seed3/delay0_loss05-seed3-23lw19f1
+Host 1: b6e910708e22e3e8:1 response in 1.09 ms
+Host 1: b6e910708e22e3e8:2 response in 2.67 ms
+Host 1: b6e910708e22e3e8:3 response in 2.07 ms
+Host 1: b6e910708e22e3e8:4 response in 2.27 ms
+Host 1: b6e910708e22e3e8:6 response in 2.30 ms
+Host 1: b6e910708e22e3e8:8 response in 2.11 ms
+Host 1: b6e910708e22e3e8:9 response in 2.60 ms
+Host 1: b6e910708e22e3e8:10 response in 2.08 ms
+Host 1: b6e910708e22e3e8:11 response in 1.94 ms
+Host 1: b6e910708e22e3e8:12 response in 2.23 ms
+Host 1: b6e910708e22e3e8:14 response in 2.45 ms
+Host 1: b6e910708e22e3e8:15 response in 2.16 ms
+Host 1: b6e910708e22e3e8:16 response in 2.09 ms
+Host 1: b6e910708e22e3e8:17 response in 1.99 ms
+Host 1: b6e910708e22e3e8:18 response in 2.44 ms
+Host 1: b6e910708e22e3e8:19 response in 2.70 ms
+Host 1: b6e910708e22e3e8:5 timed out
+Host 1: b6e910708e22e3e8:7 timed out
+Host 1: b6e910708e22e3e8:13 timed out
+Host 1: b6e910708e22e3e8:20 timed out

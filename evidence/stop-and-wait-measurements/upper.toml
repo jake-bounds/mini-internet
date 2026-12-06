@@ -1,0 +1,29 @@
+[hosts."Host 1"]
+port = 60557
+router_addr = "Router A"
+neighbors = ["Router A"]
+
+[hosts."Host 2"]
+port = 49170
+router_addr = "Router D"
+neighbors = ["Router D"]
+
+[routers."Router A"]
+port = 65288
+neighbors = ["Router B", "Router C", "Host 1"]
+next_hop = {"Host 1" = "Host 1", "Host 2" = "Router B"}
+
+[routers."Router B"]
+port = 53140
+neighbors = ["Router A", "Router D"]
+next_hop = {"Host 1" = "Router A", "Host 2" = "Router D"}
+
+[routers."Router C"]
+port = 63409
+neighbors = ["Router A", "Router D"]
+next_hop = {"Host 1" = "Router A", "Host 2" = "Router D"}
+
+[routers."Router D"]
+port = 50316
+neighbors = ["Router B", "Router C", "Host 2"]
+next_hop = {"Host 1" = "Router B", "Host 2" = "Host 2"}

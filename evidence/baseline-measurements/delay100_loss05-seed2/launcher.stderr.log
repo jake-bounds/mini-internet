@@ -1,0 +1,22 @@
+Run: delay100_loss05-seed2  Seed: 2
+Logs: /Users/jake/Homework/csci-4550/mini-internet/logs/baseline-1ea3_epf/delay100_loss05-seed2/delay100_loss05-seed2-5zrw35r_
+Host 1: 08e6b10d9d9c34d8:1 response in 204.01 ms
+Host 1: 08e6b10d9d9c34d8:2 response in 203.33 ms
+Host 1: 08e6b10d9d9c34d8:3 response in 204.94 ms
+Host 1: 08e6b10d9d9c34d8:4 response in 204.29 ms
+Host 1: 08e6b10d9d9c34d8:5 response in 203.87 ms
+Host 1: 08e6b10d9d9c34d8:6 response in 203.44 ms
+Host 1: 08e6b10d9d9c34d8:7 response in 203.44 ms
+Host 1: 08e6b10d9d9c34d8:8 response in 204.60 ms
+Host 1: 08e6b10d9d9c34d8:9 response in 203.76 ms
+Host 1: 08e6b10d9d9c34d8:10 response in 204.56 ms
+Host 1: 08e6b10d9d9c34d8:12 response in 204.90 ms
+Host 1: 08e6b10d9d9c34d8:13 response in 203.07 ms
+Host 1: 08e6b10d9d9c34d8:14 response in 205.02 ms
+Host 1: 08e6b10d9d9c34d8:15 response in 204.63 ms
+Host 1: 08e6b10d9d9c34d8:16 response in 204.81 ms
+Host 1: 08e6b10d9d9c34d8:17 response in 203.57 ms
+Host 1: 08e6b10d9d9c34d8:18 response in 205.06 ms
+Host 1: 08e6b10d9d9c34d8:19 response in 204.93 ms
+Host 1: 08e6b10d9d9c34d8:20 response in 204.60 ms
+Host 1: 08e6b10d9d9c34d8:11 timed out

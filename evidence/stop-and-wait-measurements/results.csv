@@ -1,0 +1,13 @@
+mode,loss_percent,seed,messages,unique_delivered,delivery_fraction,complete_sequence,retransmissions,elapsed_seconds,sender_outcome,failure_reason,run_dir
+best-effort,0,1,100,100,1.0,True,0,2.5959367499999644,transfer_observation_end,,best-effort-loss0-seed1/best-effort-loss0-seed1-y_5ryhq8
+best-effort,0,2,100,100,1.0,True,0,2.597695708000174,transfer_observation_end,,best-effort-loss0-seed2/best-effort-loss0-seed2-ti_pqvs5
+best-effort,0,3,100,100,1.0,True,0,2.5961685000002035,transfer_observation_end,,best-effort-loss0-seed3/best-effort-loss0-seed3-t41ru36h
+stop-and-wait,0,1,100,100,1.0,True,0,2.092847541000083,transfer_complete,,stop-and-wait-loss0-seed1/stop-and-wait-loss0-seed1-0or_swgn
+stop-and-wait,0,2,100,100,1.0,True,0,2.0946627920002356,transfer_complete,,stop-and-wait-loss0-seed2/stop-and-wait-loss0-seed2-62na2l0a
+stop-and-wait,0,3,100,100,1.0,True,0,2.0949688330001663,transfer_complete,,stop-and-wait-loss0-seed3/stop-and-wait-loss0-seed3-ogdnd25q
+best-effort,5,1,100,93,0.93,False,0,2.5929492919999575,transfer_observation_end,,best-effort-loss5-seed1/best-effort-loss5-seed1-o9hnf61z
+best-effort,5,2,100,98,0.98,False,0,2.5959156250000888,transfer_observation_end,,best-effort-loss5-seed2/best-effort-loss5-seed2-v2h9paua
+best-effort,5,3,100,93,0.93,False,0,2.59571300000016,transfer_observation_end,,best-effort-loss5-seed3/best-effort-loss5-seed3-r6ulutzi
+stop-and-wait,5,1,100,100,1.0,True,11,4.8580350000002,transfer_complete,,stop-and-wait-loss5-seed1/stop-and-wait-loss5-seed1-xn_ojkqe
+stop-and-wait,5,2,100,100,1.0,True,13,5.422235625000212,transfer_complete,,stop-and-wait-loss5-seed2/stop-and-wait-loss5-seed2-qdygjbqf
+stop-and-wait,5,3,100,100,1.0,True,16,6.116432250000344,transfer_complete,,stop-and-wait-loss5-seed3/stop-and-wait-loss5-seed3-ah3ugtny

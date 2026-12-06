@@ -1,0 +1,22 @@
+Run: delay0_loss05-seed1  Seed: 1
+Logs: /Users/jake/Homework/csci-4550/mini-internet/logs/baseline-1ea3_epf/delay0_loss05-seed1/delay0_loss05-seed1-vs2i695u
+Host 1: de2ddecb35cfb85e:1 response in 1.27 ms
+Host 1: de2ddecb35cfb85e:2 response in 1.75 ms
+Host 1: de2ddecb35cfb85e:3 response in 1.83 ms
+Host 1: de2ddecb35cfb85e:4 response in 1.71 ms
+Host 1: de2ddecb35cfb85e:5 response in 1.63 ms
+Host 1: de2ddecb35cfb85e:6 response in 1.99 ms
+Host 1: de2ddecb35cfb85e:7 response in 1.10 ms
+Host 1: de2ddecb35cfb85e:8 response in 1.76 ms
+Host 1: de2ddecb35cfb85e:9 response in 1.48 ms
+Host 1: de2ddecb35cfb85e:11 response in 2.77 ms
+Host 1: de2ddecb35cfb85e:12 response in 1.79 ms
+Host 1: de2ddecb35cfb85e:13 response in 1.27 ms
+Host 1: de2ddecb35cfb85e:14 response in 1.52 ms
+Host 1: de2ddecb35cfb85e:15 response in 1.55 ms
+Host 1: de2ddecb35cfb85e:16 response in 1.90 ms
+Host 1: de2ddecb35cfb85e:17 response in 1.73 ms
+Host 1: de2ddecb35cfb85e:18 response in 0.90 ms
+Host 1: de2ddecb35cfb85e:19 response in 1.81 ms
+Host 1: de2ddecb35cfb85e:20 response in 2.26 ms
+Host 1: de2ddecb35cfb85e:10 timed out

@@ -1,0 +1,22 @@
+Run: delay100_loss05-seed3  Seed: 3
+Logs: /Users/jake/Homework/csci-4550/mini-internet/logs/baseline-1ea3_epf/delay100_loss05-seed3/delay100_loss05-seed3-0zgoev4k
+Host 1: 784eeb797cd1b4dd:1 response in 204.49 ms
+Host 1: 784eeb797cd1b4dd:2 response in 203.40 ms
+Host 1: 784eeb797cd1b4dd:3 response in 203.70 ms
+Host 1: 784eeb797cd1b4dd:4 response in 202.90 ms
+Host 1: 784eeb797cd1b4dd:6 response in 204.07 ms
+Host 1: 784eeb797cd1b4dd:8 response in 203.95 ms
+Host 1: 784eeb797cd1b4dd:9 response in 204.97 ms
+Host 1: 784eeb797cd1b4dd:10 response in 214.72 ms
+Host 1: 784eeb797cd1b4dd:11 response in 203.35 ms
+Host 1: 784eeb797cd1b4dd:12 response in 203.82 ms
+Host 1: 784eeb797cd1b4dd:14 response in 203.28 ms
+Host 1: 784eeb797cd1b4dd:15 response in 204.87 ms
+Host 1: 784eeb797cd1b4dd:16 response in 203.93 ms
+Host 1: 784eeb797cd1b4dd:17 response in 204.89 ms
+Host 1: 784eeb797cd1b4dd:18 response in 203.49 ms
+Host 1: 784eeb797cd1b4dd:19 response in 205.03 ms
+Host 1: 784eeb797cd1b4dd:20 response in 205.07 ms
+Host 1: 784eeb797cd1b4dd:5 timed out
+Host 1: 784eeb797cd1b4dd:7 timed out
+Host 1: 784eeb797cd1b4dd:13 timed out

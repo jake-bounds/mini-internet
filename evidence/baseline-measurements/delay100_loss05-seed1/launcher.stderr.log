@@ -1,0 +1,22 @@
+Run: delay100_loss05-seed1  Seed: 1
+Logs: /Users/jake/Homework/csci-4550/mini-internet/logs/baseline-1ea3_epf/delay100_loss05-seed1/delay100_loss05-seed1-3jbitq46
+Host 1: 4f21c3fd32e0262f:1 response in 204.20 ms
+Host 1: 4f21c3fd32e0262f:2 response in 205.52 ms
+Host 1: 4f21c3fd32e0262f:3 response in 205.01 ms
+Host 1: 4f21c3fd32e0262f:5 response in 205.75 ms
+Host 1: 4f21c3fd32e0262f:6 response in 203.67 ms
+Host 1: 4f21c3fd32e0262f:7 response in 204.01 ms
+Host 1: 4f21c3fd32e0262f:8 response in 203.64 ms
+Host 1: 4f21c3fd32e0262f:9 response in 203.94 ms
+Host 1: 4f21c3fd32e0262f:10 response in 204.14 ms
+Host 1: 4f21c3fd32e0262f:12 response in 204.52 ms
+Host 1: 4f21c3fd32e0262f:13 response in 205.09 ms
+Host 1: 4f21c3fd32e0262f:14 response in 203.57 ms
+Host 1: 4f21c3fd32e0262f:15 response in 203.71 ms
+Host 1: 4f21c3fd32e0262f:16 response in 204.15 ms
+Host 1: 4f21c3fd32e0262f:17 response in 203.72 ms
+Host 1: 4f21c3fd32e0262f:18 response in 204.67 ms
+Host 1: 4f21c3fd32e0262f:19 response in 204.43 ms
+Host 1: 4f21c3fd32e0262f:20 response in 204.24 ms
+Host 1: 4f21c3fd32e0262f:4 timed out
+Host 1: 4f21c3fd32e0262f:11 timed out

@@ -1,0 +1,13 @@
+condition,seed,probes,responses,timeouts,mean_rtt_ms,run_dir
+delay0_loss0,1,20,20,0,1.7598270009330008,delay0_loss0-seed1/delay0_loss0-seed1-bgc3fyd1
+delay0_loss0,2,20,20,0,1.7835103499237448,delay0_loss0-seed2/delay0_loss0-seed2-z4p210z5
+delay0_loss0,3,20,20,0,1.8252228008350357,delay0_loss0-seed3/delay0_loss0-seed3-d764jbka
+delay0_loss05,1,20,19,1,1.685159896671968,delay0_loss05-seed1/delay0_loss05-seed1-vs2i695u
+delay0_loss05,2,20,19,1,2.1201821065532336,delay0_loss05-seed2/delay0_loss05-seed2-udc1hple
+delay0_loss05,3,20,16,4,2.1984009363222867,delay0_loss05-seed3/delay0_loss05-seed3-23lw19f1
+delay100_loss0,1,20,20,0,204.40390014919103,delay100_loss0-seed1/delay100_loss0-seed1-zaxd1c27
+delay100_loss0,2,20,20,0,204.46330214836053,delay100_loss0-seed2/delay100_loss0-seed2-_54lvl5m
+delay100_loss0,3,20,20,0,204.22107490085182,delay100_loss0-seed3/delay100_loss0-seed3-km8aypes
+delay100_loss05,1,20,18,2,204.3313865004974,delay100_loss05-seed1/delay100_loss05-seed1-3jbitq46
+delay100_loss05,2,20,19,1,204.25356126322998,delay100_loss05-seed2/delay100_loss05-seed2-5zrw35r_
+delay100_loss05,3,20,17,3,204.70051482312985,delay100_loss05-seed3/delay100_loss05-seed3-0zgoev4k
